@@ -1,0 +1,50 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <queries>
+        <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent>
+    </queries>
+    <application android:name=".NboxApplication" android:usesCleartextTraffic="true" android:allowBackup="false" android:label="@string/app_name"
+        android:dataExtractionRules="@xml/no_data_transfer" android:localeConfig="@xml/locales_config" android:icon="@drawable/ic_nbox" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".NboxShortcutActivity" android:exported="false" android:noHistory="true"
+            android:excludeFromRecents="true" android:theme="@android:style/Theme.NoDisplay" />
+        <receiver android:name=".BootConnectionReceiver" android:exported="false">
+            <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>
+        </receiver>
+        <service android:name=".NboxTile" android:exported="true" android:label="@string/app_name"
+            android:icon="@drawable/ic_nbox" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+        <!-- Android allows authorized VPNs to use systemExempted without exact alarms. The
+             local proxy path uses specialUse; core startup separately checks VPN authorization.
+             https://developer.android.com/develop/background-work/services/fgs/service-types -->
+        <service android:name=".TunnelService" android:exported="false"
+            tools:ignore="ForegroundServicePermission"
+            android:process=":tunnel" android:permission="android.permission.BIND_VPN_SERVICE"
+            android:foregroundServiceType="systemExempted|specialUse">
+            <intent-filter><action android:name="android.net.VpnService" /></intent-filter>
+            <meta-data android:name="android.net.VpnService.SUPPORTS_ALWAYS_ON" android:value="true" />
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-started local HTTP and SOCKS proxy" />
+        </service>
+        <provider android:name=".StatusProvider" android:authorities="${applicationId}.tunnel"
+            android:exported="false" android:process=":tunnel" />
+        <provider android:name=".DiagnosticProvider" android:authorities="${applicationId}.diagnostics"
+            android:exported="false" android:process=":diagnostics" />
+    </application>
+</manifest>

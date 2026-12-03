@@ -1,0 +1,23 @@
+<resources>
+    <string name="remote_dns_strategy">Remote DNS strategy</string>
+    <string name="direct_dns_strategy">Direct DNS strategy</string>
+    <string name="server_dns_strategy">Proxy server DNS strategy</string>
+    <string name="dns_route_link">Link DNS to routing</string>
+    <string name="dns_route_description">Apply domain routing decisions to DNS.</string>
+    <string name="standard_sniff">Standard sniffing</string>
+    <string name="standard_sniff_help">Use the core sniff action without overriding the destination.</string>
+    <string name="unmatched_traffic">Unmatched traffic</string>
+    <string name="unmatched_node">Default outbound node</string>
+    <string name="local_proxy_port">Local proxy port</string>
+    <string name="local_port_value">Local proxy port: %1$s</string>
+    <string name="local_proxy_with_port">Local HTTP/SOCKS · 127.0.0.1:%1$s</string>
+    <string name="lan_port_warning">Other devices on this network can use port %1$s as a proxy. Enable only on trusted networks.</string>
+    <string name="connect_on_open">Auto-connect when opened</string>
+    <string name="connect_on_open_help">Resume the last successful configuration if permission is still granted.</string>
+    <string name="notification_groups">Show the group in notifications</string>
+    <string name="notification_direct">Show direct traffic in notifications</string>
+    <string name="record_node_totals">Record per-node totals</string>
+    <string name="show_server_addresses">Show server addresses</string>
+    <string name="show_server_addresses_help">Show the selected node address on its group card.</string>
+    <string name="applies_on_connect">Applies on the next connection.</string>
+</resources>

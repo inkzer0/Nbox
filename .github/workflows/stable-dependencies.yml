@@ -1,0 +1,24 @@
+name: Check stable sing-box
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '37 5 * * 1'
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Compare pinned and latest stable releases without changing source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pin=$(sed -nE 's/^version=(v[0-9.]+)$/\1/p' scripts/build-libbox.sh)
+          latest=$(gh api repos/SagerNet/sing-box/releases/latest --jq 'select(.draft == false and .prerelease == false).tag_name')
+          [[ "$pin" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$latest" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          printf 'Pinned: %s\n\nLatest stable: %s\n' "$pin" "$latest" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$pin" != "$latest" && "$(printf '%s\n%s\n' "$pin" "$latest" | sort -V | tail -n1)" == "$latest" ]]; then
+            printf '\nNew stable version found. Review the tag, hash and compatibility before updating. No files were modified.\n' >> "$GITHUB_STEP_SUMMARY"
+          fi

@@ -1,0 +1,80 @@
+name: Nbox Android
+on:
+  workflow_dispatch:
+    inputs:
+      sign:
+        description: Create signed artifacts for an explicitly tagged, reviewed commit
+        type: boolean
+        default: false
+      tag:
+        description: Existing exact release tag (required for signing)
+        type: string
+        required: false
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+
+jobs:
+  android:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: "${{ github.sha }}", fetch-depth: 0, persist-credentials: false}
+      - name: Require exact release tag before signing
+        if: github.event_name == 'workflow_dispatch' && inputs.sign
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: bash scripts/verify-tag.sh "$RELEASE_TAG"
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - uses: actions/setup-go@v5
+        with: {go-version: '1.26.11', cache: false}
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install pinned toolchain
+        run: |
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.1" "ndk;28.2.13676358"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        id: native
+        with:
+          path: app/libs/libbox.aar
+          key: ${{ runner.os }}-${{ runner.arch }}-libbox-go1.26.11-ndk28.2.13676358-${{ hashFiles('scripts/build-libbox.sh') }}
+      - name: Build unmodified official libbox
+        if: steps.native.outputs.cache-hit != 'true'
+        run: bash scripts/build-libbox.sh
+      - name: Prepare pinned bundled rules
+        run: |
+          core=$(bash scripts/prepare-cli.sh "$RUNNER_TEMP")
+          bash scripts/prepare-rules.sh "$core"
+          python3 tests/local-core-smoke.py "$core"
+          echo "NBOX_TEST_CORE=$core" >> "$GITHUB_ENV"
+      - name: Run validation and build non-production APK
+        run: |
+          ./gradlew :app:testDebugUnitTest :app:assembleDebug
+          bash scripts/verify-apk.sh app/build/outputs/apk/debug/app-debug.apk all debug
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: JVM-test-results, path: app/build/test-results/}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nbox-debug-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - name: Package tagged release artifacts (no publishing)
+        if: github.event_name == 'workflow_dispatch' && inputs.sign
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+          ALIAS_NAME: ${{ secrets.ALIAS_NAME }}
+          ALIAS_PASS: ${{ secrets.ALIAS_PASS }}
+        run: bash scripts/package-release.sh "$RELEASE_TAG"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && inputs.sign
+        with:
+          name: Nbox-signed-release-artifacts
+          path: release-artifacts/
+          if-no-files-found: error

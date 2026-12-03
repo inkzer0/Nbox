@@ -1,0 +1,20 @@
+Nbox 1.0.0 is independently maintained by inkzer0. It derives from
+NekoBox for Android (https://github.com/MatsuriDayo/NekoBoxForAndroid).
+The application source is licensed under GPL-3.0-or-later.
+Nbox contributors substantially changed the Android implementation in 2026.
+See LICENSE, COPYING, AUTHORS, and the version control history for notices.
+
+Nbox bundles the unmodified libbox from SagerNet/sing-box v1.14.7,
+commit 36c518d82febfc36a2ce65ab5557ab14948e9afa (GPL-3.0-or-later,
+with the additional naming and non-affiliation notice in its LICENSE).
+Nbox is not an official NekoBox or SagerNet product and is not endorsed by them.
+
+Bundled rule sets come from https://github.com/SagerNet/sing-geosite
+and https://github.com/SagerNet/sing-geoip. Exact input commits and file
+hashes are locked in scripts/rules-revisions.txt and scripts/rules.sha256.
+
+The release location for corresponding source alongside the APK is
+https://github.com/inkzer0/Nbox/releases/tag/v1.0.0
+The original upstream status, full source and rebuild scripts are identified there.
+The Chromium Cronet engine's original third-party notices are packaged
+under assets/licenses/chromium-cronet.txt.

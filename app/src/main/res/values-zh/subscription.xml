@@ -1,0 +1,14 @@
+<resources>
+    <string name="edit_subscription">编辑订阅</string>
+    <string name="subscription_advanced_tls">高级 TLS</string>
+    <string name="subscription_pin">SHA-256 公钥钉扎</string>
+    <string name="subscription_pin_description">可选，格式为 sha256/BASE64，仅对当前主机生效；仍会验证服务器证书。</string>
+    <string name="subscription_settings_saved">订阅设置已保存，原节点保持不变。</string>
+    <string name="subscription_settings_invalid">设置未保存。请检查 URL、钉扎值，或刷新分组后重新编辑。</string>
+    <string name="subscription_download_mode">下载方式</string>
+    <string name="subscription_connected_gate">仅连接时更新</string>
+    <string name="subscription_connected_help">Nbox 未连接时不更新。代理下载失败不会回退直连。</string>
+    <string name="subscription_dedup">去重</string>
+    <string name="subscription_dedup_help">保留所选及仍被引用的节点。</string>
+    <string name="subscription_interval">自动更新间隔（小时，0 为关闭）</string>
+</resources>

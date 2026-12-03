@@ -1,0 +1,23 @@
+<resources>
+    <string name="remote_dns_strategy">远程域名策略</string>
+    <string name="direct_dns_strategy">直连域名策略</string>
+    <string name="server_dns_strategy">代理服务器域名策略</string>
+    <string name="dns_route_link">DNS 与路由联动</string>
+    <string name="dns_route_description">域名分流规则同时适用于 DNS。</string>
+    <string name="standard_sniff">标准嗅探</string>
+    <string name="standard_sniff_help">用内核嗅探动作识别流量，不覆写目标。</string>
+    <string name="unmatched_traffic">未匹配流量</string>
+    <string name="unmatched_node">默认出站节点</string>
+    <string name="local_proxy_port">本地代理端口</string>
+    <string name="local_port_value">本地代理端口：%1$s</string>
+    <string name="local_proxy_with_port">本地 HTTP/SOCKS · 127.0.0.1:%1$s</string>
+    <string name="lan_port_warning">同一网络的设备可以连接本机代理端口 %1$s。请只在信任的网络上使用。</string>
+    <string name="connect_on_open">打开应用时自动连接</string>
+    <string name="connect_on_open_help">权限仍有效时恢复上次成功连接。</string>
+    <string name="notification_groups">通知显示分组</string>
+    <string name="notification_direct">通知显示直连流量</string>
+    <string name="record_node_totals">记录逐节点累计流量</string>
+    <string name="show_server_addresses">在列表里显示服务器地址</string>
+    <string name="show_server_addresses_help">在分组卡片显示所选节点的地址。</string>
+    <string name="applies_on_connect">下次连接后生效。</string>
+</resources>
