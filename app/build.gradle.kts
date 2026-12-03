@@ -27,6 +27,8 @@ val copyBundledNotices = tasks.register("copyBundledNotices") {
         }
     }
 }
+// Opt-in candidate: smaller standalone download without changing any dependencies or native code.
+val compressApk = providers.gradleProperty("nboxCompressApk").map { it.toBooleanStrict() }.orElse(false)
 val chosenAbi = providers.gradleProperty("nboxAbi").orNull
 require(chosenAbi == null || chosenAbi in setOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64"))
 
@@ -63,7 +65,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    packaging { jniLibs.useLegacyPackaging = false }
+    packaging {
+        jniLibs.useLegacyPackaging = compressApk.get()
+        dex.useLegacyPackaging = compressApk.get()
+    }
 }
 
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
