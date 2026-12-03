@@ -106,7 +106,7 @@ internal fun publishNboxShortcuts(context: Context) {
     )
     val shortcuts = targets.map { (id, action, label) ->
         ShortcutInfo.Builder(context, id).setShortLabel(context.getString(label))
-            .setIcon(Icon.createWithResource(context, R.drawable.ic_nbox))
+            .setIcon(Icon.createWithResource(context, R.mipmap.ic_nbox))
             .setIntent(Intent(context, NboxShortcutActivity::class.java).setAction(action)).build()
     }
     runCatching { context.getSystemService(ShortcutManager::class.java).dynamicShortcuts = shortcuts }

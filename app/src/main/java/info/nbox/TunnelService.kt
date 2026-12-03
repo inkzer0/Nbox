@@ -451,7 +451,7 @@ class TunnelService : VpnService() {
         manager.createNotificationChannel(NotificationChannel("connection", term(R.string.nx_b8f945ea49ff), NotificationManager.IMPORTANCE_LOW))
         val view = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 2, Intent(this, TunnelService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
-        return Notification.Builder(this, "connection").setSmallIcon(R.drawable.ic_nbox)
+        return Notification.Builder(this, "connection").setSmallIcon(R.drawable.ic_nbox_status)
             .setContentTitle("Nbox").setContentText(text).setVisibility(Notification.VISIBILITY_SECRET).setOngoing(true).setContentIntent(view)
             .addAction(Notification.Action.Builder(null, term(R.string.nx_f33ac04eece6), stop).build()).build()
     }
