@@ -184,10 +184,16 @@ internal suspend fun builtInConfig(context: Context, s: Settings, deferRouting: 
         applyRouteChoices(config, null, emptySet(), "direct",
             outboundCopier(null, ProfilesDatabase.get(context).profiles().allProfiles(), outs, endpoints, mutableSetOf("direct")))
         if (endpoints.length() > 0) config.put("endpoints", endpoints)
-        val final = config.getJSONObject("route").getString("final")
-        config.getJSONObject("dns").getJSONArray("servers").getJSONObject(1).put("detour", final)
+        applyRemoteDnsDetour(config, "direct")
     }
     return config.toString()
+}
+
+internal fun applyRemoteDnsDetour(config: JSONObject, direct: String) {
+    val final = config.getJSONObject("route").getString("final")
+    val remote = config.getJSONObject("dns").getJSONArray("servers").getJSONObject(1)
+    // sing-box refuses to start a DNS transport detoured through a plain direct outbound.
+    if (final == direct) remote.remove("detour") else remote.put("detour", final)
 }
 
 private fun installSeed(context: Context, name: String): String {

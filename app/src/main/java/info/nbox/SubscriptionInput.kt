@@ -863,10 +863,7 @@ internal fun parseSubscriptionInput(source: String): SubscriptionInput {
     val endpoints = JSONArray()
     val document = text.takeIf { it.startsWith('{') }?.let {
         // JSONObject alone accepts trailing input and can silently keep just the first record.
-        runCatching {
-            val reader = org.json.JSONTokener(it)
-            (reader.nextValue() as JSONObject).also { require(reader.nextClean() == '\u0000') }
-        }.getOrNull()
+        runCatching { readConfigJson(it) as JSONObject }.getOrNull()
     }
     fun isClashNode(value: JSONObject) = value.has("type") && value.has("name") && !value.has("tag")
     fun readClashRow(value: String): JSONObject =
@@ -919,9 +916,7 @@ internal fun parseSubscriptionInput(source: String): SubscriptionInput {
         }
     } else if (text.startsWith('[') && !proxySection.containsMatchIn(text) &&
         text.drop(1).trimStart().firstOrNull() in setOf('{', ']', '"', 'n', 't', 'f', '[')) {
-        val reader = org.json.JSONTokener(text)
-        val nodes = reader.nextValue() as JSONArray
-        require(reader.nextClean() == '\u0000') { "Unexpected content after JSON list" }
+        val nodes = readConfigJson(text) as JSONArray
         // A plain list can mix native outbounds and endpoints. Clash list records are recognized individually.
         val yamlItems by lazy { (subscriptionYaml(text) as? List<*>).orEmpty() }
         for (i in 0 until nodes.length()) capture {
@@ -938,7 +933,7 @@ internal fun parseSubscriptionInput(source: String): SubscriptionInput {
             when {
                 share -> parseShare(line)
                 line.startsWith('{') -> {
-                    val node = runCatching { JSONObject(line) }.getOrNull()
+                    val node = runCatching { readConfigJson(line) as JSONObject }.getOrNull()
                     if (node == null || isClashNode(node)) readClashRow(line)
                     else node
                 }

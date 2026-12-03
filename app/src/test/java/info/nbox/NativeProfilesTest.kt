@@ -34,6 +34,14 @@ class NativeProfilesTest {
         assertEquals(text, configForProfile(profile,"") { error("Complete native configs are immutable") })
     }
 
+    @Test fun nativeImportRejectsTrailingDocuments() {
+        val full = """{"inbounds":[{"type":"mixed"}]}"""
+        val nodes = """[{"type":"socks","tag":"a"}]"""
+        assertThrows(IllegalArgumentException::class.java) { parseNativeProfile("$full\n{}") }
+        assertThrows(IllegalArgumentException::class.java) { parseNativeProfile("$nodes\n[]") }
+        assertThrows(IllegalArgumentException::class.java) { parseNativeProfile("$full\u0000{}") }
+    }
+
     @Test fun duplicateTagsRejectNativeBundleRatherThanRetargetingReferences() {
         val text = """{"outbounds":[{"type":"socks","tag":"dupe"}],"endpoints":[{"type":"wireguard","tag":"dupe"}]}"""
         assertThrows(IllegalArgumentException::class.java) { parseNativeProfile(text) }

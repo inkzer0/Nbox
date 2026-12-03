@@ -27,6 +27,8 @@ private const val VERSION = 1
 private const val MAX_MANIFEST = 24L * 1024 * 1024
 private const val MAX_BLOB = 32L * 1024 * 1024
 private const val MAX_ARCHIVE = 128L * 1024 * 1024
+private const val MAX_ARCHIVE_ENTRIES = 250
+private const val MAX_ARCHIVE_ROWS = 2000
 private val uuidFormat = Regex("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 private val assetFormat = Regex("assets/[0-9a-fA-F-]{36}\\.(srs|json)")
 
@@ -128,6 +130,8 @@ internal suspend fun writeBackup(context: Context, target: Uri) {
         Archive(database.profiles().allProfiles(), database.profiles().allSources(), database.routing().snapshot())
     }
     val settings = prefRecord(context.settings.data.first())
+    require(listOf(archive.profiles, archive.subscriptions, archive.routing.rules, archive.routing.sets)
+        .all { it.size <= MAX_ARCHIVE_ROWS })
     val assets = linkedMapOf<String, File>()
     val rulesDirectory = File(context.filesDir, "user-rules").canonicalFile
     val sets = archive.routing.sets.map { set ->
@@ -159,8 +163,9 @@ internal suspend fun writeBackup(context: Context, target: Uri) {
         })).put("sets", JSONArray(sets))
     val encoded = root.toString().toByteArray(Charsets.UTF_8)
     require(encoded.size <= MAX_MANIFEST)
-    require(assets.values.all { it.length() in 1..MAX_BLOB } && assets.values.sumOf(File::length) + encoded.size <= MAX_ARCHIVE)
-    ZipOutputStream(requireNotNull(context.contentResolver.openOutputStream(target, "w"))).use { zip ->
+    require(assets.size < MAX_ARCHIVE_ENTRIES && assets.values.all { it.length() in 1..MAX_BLOB } &&
+        assets.values.sumOf(File::length) + encoded.size <= MAX_ARCHIVE)
+    ZipOutputStream(requireNotNull(context.contentResolver.openOutputStream(target, "wt"))).use { zip ->
         zip.putNextEntry(ZipEntry("manifest.json")); zip.write(encoded); zip.closeEntry()
         for ((name, file) in assets) {
             zip.putNextEntry(ZipEntry(name))
@@ -187,7 +192,7 @@ internal suspend fun restoreBackup(context: Context, source: Uri) = restoreLock.
             while (true) {
                 val entry = zip.nextEntry ?: break
                 val name = entry.name
-                require(!entry.isDirectory && names.add(name) && names.size <= 250)
+                require(!entry.isDirectory && names.add(name) && names.size <= MAX_ARCHIVE_ENTRIES)
                 require(name == "manifest.json" || assetFormat.matches(name))
                 val temp = File(stage, UUID.randomUUID().toString())
                 val limit = minOf(if (name == "manifest.json") MAX_MANIFEST else MAX_BLOB, MAX_ARCHIVE - total)
@@ -199,7 +204,7 @@ internal suspend fun restoreBackup(context: Context, source: Uri) = restoreLock.
         require(manifest.getString("format") == FORMAT && manifest.getInt("version") == VERSION)
         fun <T> array(key: String, read: (JSONObject) -> T): List<T> {
             val rows = manifest.getJSONArray(key)
-            require(rows.length() <= 2000)
+            require(rows.length() <= MAX_ARCHIVE_ROWS)
             return (0 until rows.length()).map { read(rows.getJSONObject(it)) }
         }
         fun JSONObject.id() = getString("id").also { require(uuidFormat.matches(it)) }
@@ -254,11 +259,13 @@ internal suspend fun restoreBackup(context: Context, source: Uri) = restoreLock.
                 format, it.getLong("interval"), it.getBoolean("enabled")).also { row -> encodeRuleSet(row) }
         }
         require(sets.map { it.label }.distinct().size == sets.size)
-        val bySet = sets.associateBy { it.id }
+        val bySet = sets.associate { it.id to it.copy(enabled = true) }
         require(bySet.size == sets.size && entries.isEmpty())
         val rules = array("rules") {
             val rule = RouteRule(it.id(), it.getString("name"), it.getString("match"), it.getString("expression"),
                 it.getString("action"), it.getString("outbound"), it.getBoolean("enabled"), it.getLong("position"), it.getString("extra"))
+            // Turning a rule set off suspends its rules at runtime. Preserve that state
+            // while still requiring those references to resolve in the restored archive.
             if (rule.enabled) require(encodeRouteRule(rule, bySet) != null)
             rule
         }

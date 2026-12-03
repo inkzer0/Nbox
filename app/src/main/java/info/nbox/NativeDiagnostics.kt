@@ -135,7 +135,7 @@ class DiagnosticProvider : ContentProvider() {
                 val protection: ((Int) -> Boolean)? = if (running && live.mode == "vpn") { fd ->
                     ParcelFileDescriptor.fromFd(fd).use {
                         val extras = Bundle().apply { putParcelable("fd", it) }
-                        ctx.contentResolver.call(Uri.parse("content://${ctx.packageName}.tunnel"), "diagnostic-protect", null, extras)
+                        callNboxProvider(ctx, "diagnostic-protect", extras = extras)
                             ?.getBoolean("protected") == true
                     }
                 } else null
@@ -213,7 +213,6 @@ internal suspend fun callDiagnostics(context: android.content.Context, state: Ru
             putLong("started", state.started)
         }
     }
-    val value = context.contentResolver
-        .call(Uri.parse("content://${context.packageName}.$suffix"), method, null, args)?.getString("result")
+    val value = callNboxProvider(context, method, extras = args, process = suffix)?.getString("result")
     return JSONObject(requireNotNull(value))
 }

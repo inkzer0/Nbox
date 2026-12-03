@@ -28,6 +28,19 @@ class RunConfigTest {
         assertEquals(0, json.getJSONObject("dns").getJSONArray("rules").length())
     }
 
+    @Test fun remoteDnsUsesNoDetourWhenTheFinalOutboundIsDirect() {
+        val fallback = JSONObject(generateBuiltInConfig(Settings(mode = "proxy")) { error("Unused") })
+        applyRemoteDnsDetour(fallback, "direct")
+        assertFalse(fallback.getJSONObject("dns").getJSONArray("servers").getJSONObject(1).has("detour"))
+
+        val profile = parseNativeProfile("""{"type":"socks","tag":"nbox-direct","server":"127.0.0.1","server_port":1080}""")
+        val config = JSONObject(configForProfile(profile, "nbox-direct") {
+            generateBuiltInConfig(Settings(mode = "proxy", defaultRoute = "direct")) { error("Unused") }
+        })
+        assertEquals("nbox-direct_", config.getJSONObject("route").getString("final"))
+        assertFalse(config.getJSONObject("dns").getJSONArray("servers").getJSONObject(1).has("detour"))
+    }
+
     @Test fun configHasNonblockingSeedAndOrderedPresets() {
         val cfg = JSONObject(generateBuiltInConfig(Settings(blockQuic = true, blockAds = true, fakeIp = true)) { "/assets/$it.srs" })
         val route = cfg.getJSONObject("route")

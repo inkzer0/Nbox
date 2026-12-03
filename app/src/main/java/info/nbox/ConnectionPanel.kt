@@ -1,7 +1,6 @@
 package info.nbox
 
 import android.content.Context
-import android.net.Uri
 import android.os.Bundle
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -19,10 +18,8 @@ import org.json.JSONArray
 
 internal data class TrafficSummary(val all: Transfer = Transfer(), val direct: Transfer = Transfer(), val node: Transfer = Transfer())
 
-private fun address(context: Context) = Uri.parse("content://${context.packageName}.tunnel")
-
 internal fun readTraffic(context: Context, profile: String, tag: String): TrafficSummary {
-    val b = context.contentResolver.call(address(context), "traffic-totals", null, Bundle().apply {
+    val b = callNboxProvider(context, "traffic-totals", extras = Bundle().apply {
         putString("profile", profile)
         putString("tag", tag)
     }) ?: return TrafficSummary()
@@ -31,7 +28,7 @@ internal fun readTraffic(context: Context, profile: String, tag: String): Traffi
 }
 
 private fun readConnections(context: Context): List<ConnectionRow> {
-    val raw = context.contentResolver.call(address(context), "connections", null, null)?.getString("rows") ?: "[]"
+    val raw = callNboxProvider(context, "connections")?.getString("rows") ?: "[]"
     val arr = JSONArray(raw)
     return (0 until arr.length()).map {
         val row = arr.getJSONObject(it)
@@ -50,7 +47,7 @@ internal fun ConnectionPanel(close: () -> Unit, message: (String) -> Unit) {
     fun closeConnection(id: String?) {
         scope.launch {
             val done = withContext(Dispatchers.IO) {
-                runCatching { context.contentResolver.call(address(context), "close-connection", id, null)
+                runCatching { callNboxProvider(context, "close-connection", id)
                     ?.getBoolean("closed") == true }.getOrDefault(false)
             }
             if (!done) message(term(R.string.nx_c3934cb9b908))

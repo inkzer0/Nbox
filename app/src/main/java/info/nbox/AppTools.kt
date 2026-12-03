@@ -90,8 +90,7 @@ internal class SafeDiagnosticLog {
 }
 
 private fun events(context: Context): List<DiagnosticEvent> {
-    val uri = Uri.parse("content://${context.packageName}.tunnel")
-    val data = context.contentResolver.call(uri, "diagnostic-logs", null, null)?.getString("entries") ?: "[]"
+    val data = callNboxProvider(context, "diagnostic-logs")?.getString("entries") ?: "[]"
     val rows = JSONArray(data)
     return (0 until rows.length()).map { i ->
         rows.getJSONObject(i).let { DiagnosticEvent(it.getLong("time"), it.getInt("level"), it.getString("topic")) }
@@ -145,8 +144,7 @@ internal fun AppToolsPanel(level: String, changeLevel: (String) -> Unit, message
             dismissButton = { TextButton(onClick = {
                 scope.launch {
                     withContext(Dispatchers.IO) {
-                        val uri = Uri.parse("content://${context.packageName}.tunnel")
-                        context.contentResolver.call(uri, "diagnostic-logs-clear", null, null)
+                        callNboxProvider(context, "diagnostic-logs-clear")
                     }
                     log = emptyList()
                 }

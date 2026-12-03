@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Process
 import io.nekohasekai.libbox.Libbox
 import okhttp3.CertificatePinner
+import okhttp3.ConnectionPool
 import okhttp3.Credentials
 import okhttp3.Dns
 import okhttp3.HttpUrl
@@ -117,7 +118,9 @@ internal class SubscriptionRefresh(private val context: Context, private val dao
         }
         val origin = source.url.toHttpUrl()
         validateSubscriptionAuthority(origin, source.sha256Pin, source.allowUntrusted)
+        // A redirect response can be followed by a socket close with no Connection header (HTTP/1.0).
         val builder = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+            .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
             .connectTimeout(12, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS)
             .callTimeout(30, TimeUnit.SECONDS).retryOnConnectionFailure(false)
         fun useNetwork(network: Network) {

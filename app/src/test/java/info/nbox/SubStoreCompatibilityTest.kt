@@ -142,6 +142,16 @@ class SubStoreCompatibilityTest {
         assertThrows(IllegalArgumentException::class.java) { parseSubscriptionInput("[$node]\n$wg") }
     }
 
+    @Test fun malformedJsonRowIsSkippedWithoutDroppingHealthyRows() {
+        val input = """
+            {"type":"socks","tag":"broken","server":"example.test","server_port":1080} {}
+            ss://aes-128-gcm:fixture@node.example:443#healthy
+        """.trimIndent()
+        val result = parseSubscriptionInput(input)
+        assertEquals(1, result.problems)
+        assertEquals(listOf("healthy"), parseNativeProfile(result.bundle.toString()).tags())
+    }
+
     @Test fun generatedSubscriptionsPassPinnedOfficialCore() {
         val core = System.getenv("NBOX_TEST_CORE") ?: return
         val bundle = parseSubscriptionInput(listOf(legacyVmess, legacyVless, wg, hopping, hysteria).joinToString("\n"))

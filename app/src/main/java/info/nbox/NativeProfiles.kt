@@ -2,9 +2,12 @@ package info.nbox
 
 import android.content.Context
 import androidx.room.*
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 import org.json.JSONArray
 import org.json.JSONObject
+import org.json.JSONTokener
 import java.util.UUID
 
 /** Stores native sing-box JSON as the source of truth; no protocol Bean or unknown-field rewrite. */
@@ -132,23 +135,66 @@ internal abstract class ProfilesDatabase : RoomDatabase() {
 
     companion object {
         @Volatile private var instance: ProfilesDatabase? = null
+        private val migrateFromV1 = object : Migration(1, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE native_profiles ADD COLUMN groupPosition INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE native_profiles SET groupPosition = createdAt")
+                db.execSQL("ALTER TABLE native_profiles ADD COLUMN frontHop TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE native_profiles ADD COLUMN landingHop TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE native_profiles ADD COLUMN useSelector INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE native_profiles ADD COLUMN chainLanding TEXT NOT NULL DEFAULT ''")
+                db.execSQL("""
+                    CREATE TABLE subscription_sources (
+                        id TEXT NOT NULL PRIMARY KEY, url TEXT NOT NULL, userAgent TEXT NOT NULL,
+                        connectedOnly INTEGER NOT NULL, autoHours INTEGER NOT NULL, lastRefresh INTEGER NOT NULL,
+                        upload INTEGER, download INTEGER, total INTEGER, expiresAt INTEGER,
+                        sha256Pin TEXT NOT NULL, downloadMode TEXT NOT NULL, deduplicate INTEGER NOT NULL,
+                        allowUntrusted INTEGER NOT NULL,
+                        FOREIGN KEY (id) REFERENCES native_profiles (id) ON DELETE CASCADE
+                    )
+                """.trimIndent())
+                db.execSQL("""
+                    CREATE TABLE routing_rules (
+                        id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, `match` TEXT NOT NULL,
+                        expression TEXT NOT NULL, action TEXT NOT NULL, outbound TEXT NOT NULL,
+                        enabled INTEGER NOT NULL, position INTEGER NOT NULL, extraConditions TEXT NOT NULL
+                    )
+                """.trimIndent())
+                db.execSQL("""
+                    CREATE TABLE managed_rule_sets (
+                        id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, label TEXT NOT NULL, type TEXT NOT NULL,
+                        source TEXT NOT NULL, format TEXT NOT NULL, interval INTEGER NOT NULL, enabled INTEGER NOT NULL
+                    )
+                """.trimIndent())
+            }
+        }
+
         fun get(context: Context): ProfilesDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, ProfilesDatabase::class.java,
-                "nbox-profiles.db").build().also { instance = it }
+                "nbox-profiles.db").addMigrations(migrateFromV1).build().also { instance = it }
         }
     }
+}
+
+internal fun readConfigJson(text: String): Any {
+    require('\u0000' !in text) { "Unexpected NUL in JSON" }
+    val json = JSONTokener(text)
+    val document = json.nextValue()
+    require(json.nextClean() == '\u0000') { "Unexpected content after JSON" }
+    return document
 }
 
 internal fun parseNativeProfile(source: String): NativeProfile {
     require(source.toByteArray(Charsets.UTF_8).size <= MAX_CONFIG_BYTES)
     val text = source.removePrefix("\uFEFF").trim()
-    val objectDoc = text.takeIf { it.startsWith("{") }?.let(::JSONObject)
+    val document = readConfigJson(text)
+    val objectDoc = document as? JSONObject
     if (objectDoc?.has("inbounds") == true) {
         configMode(text)
         return NativeProfile(name = storedLabel(R.string.nx_fff78f172413, "Full sing-box configuration"), document = text, full = true)
     }
     val bundle = when {
-        text.startsWith("[") -> JSONObject().put("outbounds", JSONArray(text))
+        document is JSONArray -> JSONObject().put("outbounds", document)
         objectDoc == null -> error("Only native JSON is accepted by this importer")
         objectDoc.has("outbounds") || objectDoc.has("endpoints") ->
             JSONObject().apply {
@@ -215,8 +261,7 @@ internal inline fun configForProfile(profile: NativeProfile, tag: String, availa
     applyRouteChoices(cfg, final, tags.toSet(), reserved,
         outboundCopier(profile, availableProfiles, outbounds, endpoints, reservations))
     if (endpoints.length() > 0) cfg.put("endpoints", endpoints)
-    val remote = cfg.getJSONObject("dns").getJSONArray("servers").getJSONObject(1)
-    remote.put("detour", route.getString("final"))
+    applyRemoteDnsDetour(cfg, reserved)
     // Outbound server names still use route.default_domain_resolver = direct-dns;
     // remote DNS follows the selected outbound without bootstrap recursion.
     return cfg.toString()

@@ -60,7 +60,7 @@ class MainActivity : ComponentActivity() {
                 require(result.size() + count <= MAX_CONFIG_BYTES)
                 result.write(buffer, 0, count)
             }
-            result.toString(Charsets.UTF_8.name()).removePrefix("\uFEFF")
+            decodeSubscriptionText(result.toByteArray()).removePrefix("\uFEFF")
         } ?: error("Cannot open file")
     }
 
@@ -434,7 +434,10 @@ class MainActivity : ComponentActivity() {
                             OutlinedButton(onClick = {
                                 editGroup = NativeProfile(name = "", document = "{}", full = false)
                             }) { Text(term(R.string.add_local_group)) }
-                            Button(onClick = { importFile.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) }) { Text(term(R.string.nx_3cee1d8c9c03)) }
+                            Button(onClick = {
+                                importFile.launch(arrayOf("application/json", "application/octet-stream", "text/plain",
+                                    "application/yaml", "application/x-yaml", "text/yaml", "text/x-yaml"))
+                            }) { Text(term(R.string.nx_3cee1d8c9c03)) }
                             OutlinedButton(onClick = { paste = true }) { Text(term(R.string.nx_bf093ead1f1b)) }
                             OutlinedButton(enabled = !subscriptionBusy, onClick = { subscriptionDialog = true }) { Text(term(R.string.nx_9a42957611fe)) }
                             OutlinedButton(enabled = groups.any { !it.full && it.chainLanding.isEmpty() && it.tags().isNotEmpty() },
