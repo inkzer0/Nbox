@@ -33,10 +33,12 @@ jobs:
       - uses: actions/setup-go@v5
         with: {go-version: '1.26.11', cache: false}
       - uses: gradle/actions/setup-gradle@v4
-      - name: Install pinned toolchain
-        run: |
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.1" "ndk;28.2.13676358"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+      - uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: '12266719'
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.1 ndk;28.2.13676358'
+      - name: Set pinned Android NDK
+        run: echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
       - uses: actions/cache@v4
         id: native
         with:
@@ -52,8 +54,10 @@ jobs:
           python3 tests/local-core-smoke.py "$core"
           echo "NBOX_TEST_CORE=$core" >> "$GITHUB_ENV"
       - name: Run validation and build non-production APK
+        env:
+          NBOX_COMPRESS_APK: ${{ github.event_name == 'workflow_dispatch' && !inputs.sign }}
         run: |
-          ./gradlew :app:testDebugUnitTest :app:assembleDebug
+          ./gradlew :app:testDebugUnitTest :app:assembleDebug -PnboxCompressApk="$NBOX_COMPRESS_APK"
           bash scripts/verify-apk.sh app/build/outputs/apk/debug/app-debug.apk all debug
       - uses: actions/upload-artifact@v4
         if: always()
