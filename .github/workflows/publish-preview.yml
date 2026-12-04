@@ -1,0 +1,83 @@
+name: Publish verified Nbox preview
+on:
+  push:
+    branches: [preview/v1.0.0-preview.1]
+
+env:
+  PREVIEW_TAG: v1.0.0-preview.1
+  BUILD_COMMIT: 7762dd9f2f303f58c4b26d9fd96126449466eb95
+  ASSET_PREFIX: Nbox-1.0.0-preview.1
+  RELEASE_ID: '468796484'
+
+jobs:
+  publish:
+    if: github.repository == 'inkzer0/Nbox'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Verify the existing build and artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh api "repos/$GH_REPO/actions/runs/47357341634" | jq -e --arg commit "$BUILD_COMMIT" '.head_sha == $commit and .status == "completed" and .conclusion == "success"' >/dev/null
+          gh api "repos/$GH_REPO/actions/artifacts/15855690136" | jq -e '.name == "Nbox-debug-APK" and (.expired | not) and .workflow_run.id == 47357341634 and .digest == "sha256:61732d0d0f35f5b1bc42d4c04ed48870a70b896d4ae5a52584062216692e78c7"' >/dev/null
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: '47357341634'
+          name: Nbox-debug-APK
+          path: release-assets
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BUILD_COMMIT }}
+          path: source-checkout
+          persist-credentials: false
+      - name: Prepare the compressed APK and corresponding source archive
+        run: |
+          mv release-assets/app-debug.apk "release-assets/$ASSET_PREFIX-universal-debug.apk"
+          python3 -m zipfile -t "release-assets/$ASSET_PREFIX-universal-debug.apk"
+          source_dir="$RUNNER_TEMP/bundle/$ASSET_PREFIX"
+          mkdir -p "$source_dir/upstream-source"
+          git -C source-checkout archive "$BUILD_COMMIT" | tar -xf - -C "$source_dir"
+          printf '%s\n' "$BUILD_COMMIT" > "$source_dir/SOURCE-COMMIT"
+          upstream="$RUNNER_TEMP/sing-box-source"
+          git init -q "$upstream"
+          git -C "$upstream" fetch -q --depth=1 https://github.com/SagerNet/sing-box.git refs/tags/v1.14.7
+          test "$(git -C "$upstream" rev-parse 'FETCH_HEAD^{commit}')" = 36c518d82febfc36a2ce65ab5557ab14948e9afa
+          git -C "$upstream" archive --format=tar.gz --prefix=sing-box-1.14.7/ FETCH_HEAD > "$source_dir/upstream-source/sing-box-v1.14.7.tar.gz"
+          core=$(bash source-checkout/scripts/prepare-cli.sh "$RUNNER_TEMP/cli")
+          bash source-checkout/scripts/prepare-rules.sh "$core"
+          while read -r checksum filename; do
+            "$core" rule-set decompile "source-checkout/app/src/main/assets/rulesets/$filename" -o "$source_dir/upstream-source/${filename%.srs}.json"
+          done < source-checkout/scripts/rules.sha256
+          tar -czf "release-assets/$ASSET_PREFIX-corresponding-source.tar.gz" -C "$RUNNER_TEMP/bundle" "$ASSET_PREFIX"
+          (cd release-assets && sha256sum *.apk *-source.tar.gz > SHA256SUMS && sha256sum -c SHA256SUMS)
+      - name: Publish the existing empty pre-release draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd release-assets
+          endpoint="repos/$GH_REPO/releases/$RELEASE_ID"
+          release=$(gh api "$endpoint")
+          jq -e --arg tag "$PREVIEW_TAG" --arg commit "$BUILD_COMMIT" '.tag_name == $tag and .draft and .prerelease and ((.body // "") == "") and (.target_commitish == "047aad526c2462edb0b1eccae4546739451ee7f0" or .target_commitish == $commit)' <<< "$release" >/dev/null
+          gh api --method PATCH "$endpoint" -f target_commitish="$BUILD_COMMIT" >/dev/null
+          assets=("$ASSET_PREFIX-universal-debug.apk" "$ASSET_PREFIX-corresponding-source.tar.gz" SHA256SUMS)
+          for asset in "${assets[@]}"; do
+            if ! jq -e --arg name "$asset" 'any(.assets[]; .name == $name)' <<< "$release" >/dev/null; then
+              gh release upload "$PREVIEW_TAG" "$asset"
+            fi
+          done
+          release=$(gh api "$endpoint")
+          jq -e --argjson count "${#assets[@]}" '(.assets | length) == $count' <<< "$release" >/dev/null
+          for asset in "${assets[@]}"; do
+            digest=$(sha256sum "$asset")
+            jq -e --arg name "$asset" --arg digest "sha256:${digest%% *}" 'any(.assets[]; .name == $name and .digest == $digest and .state == "uploaded")' <<< "$release" >/dev/null
+          done
+          gh api --method PATCH "$endpoint" -F draft=false -F prerelease=true -f make_latest=false -f body='' --jq '.html_url'
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$PREVIEW_TAG" --jq .object.sha)" = "$BUILD_COMMIT"
+          gh api "$endpoint" | jq -e '(.draft | not) and .prerelease and ((.body // "") == "")' >/dev/null
