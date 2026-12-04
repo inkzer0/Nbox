@@ -6,6 +6,9 @@ mode=${3:-debug}
 tools=${ANDROID_HOME:?Set ANDROID_HOME}/build-tools/35.0.1
 base=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 version=$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([0-9.]+)".*/\1/p' "$base/app/build.gradle.kts")
+if [[ "$mode" == preview ]]; then
+    version=${4:?Pass the expected preview version}
+fi
 code=$(sed -nE 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' "$base/app/build.gradle.kts")
 if [[ "$mode" == release ]]; then
     package=io.github.inkzer0.nbox
@@ -23,6 +26,12 @@ info=$("$tools/aapt" dump badging "$apk")
 grep -F "package: name='$package' versionCode='$code' versionName='$version'" <<<"$info"
 grep -F "sdkVersion:'29'" <<<"$info"
 grep -F "application-label:'Nbox'" <<<"$info"
+if [[ "$mode" == preview || "$mode" == release ]]; then
+    if grep -q '^application-debuggable' <<<"$info"; then
+        echo 'Published builds must not be debuggable' >&2
+        exit 1
+    fi
+fi
 python3 - "$apk" "$abi" <<'PY'
 from pathlib import Path
 import subprocess, sys, tempfile, zipfile

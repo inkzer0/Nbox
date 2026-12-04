@@ -27,8 +27,8 @@ val copyBundledNotices = tasks.register("copyBundledNotices") {
         }
     }
 }
-// Opt-in candidate: smaller standalone download without changing any dependencies or native code.
-val compressApk = providers.gradleProperty("nboxCompressApk").map { it.toBooleanStrict() }.orElse(false)
+// Standalone APKs should compress native libraries and DEX for download.
+val compressApk = providers.gradleProperty("nboxCompressApk").map { it.toBooleanStrict() }.orElse(true)
 val chosenAbi = providers.gradleProperty("nboxAbi").orNull
 require(chosenAbi == null || chosenAbi in setOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64"))
 
@@ -49,14 +49,26 @@ android {
         applicationId = "io.github.inkzer0.nbox"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
+        versionCode = 2
         versionName = "1.0.0"
         if (chosenAbi != null) ndk { abiFilters.add(chosenAbi) }
     }
 
     buildTypes {
         debug { applicationIdSuffix = ".rewrite" }
-        release { if (releaseKeyPath != null) signingConfig = signingConfigs.getByName("nbox") }
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            if (releaseKeyPath != null) signingConfig = signingConfigs.getByName("nbox")
+        }
+        create("preview") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".rewrite"
+            versionNameSuffix = "-preview.2"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
     }
     sourceSets.getByName("main").assets.srcDir(bundledNotices)
     buildFeatures { compose = true; buildConfig = true }

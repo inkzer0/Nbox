@@ -1,0 +1,111 @@
+name: Nbox preview release
+on:
+  push:
+    tags: ['v*-preview.*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: preview-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0, persist-credentials: false}
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - uses: actions/setup-go@v5
+        with: {go-version: '1.26.11', cache: false}
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: '12266719'
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.1 ndk;28.2.13676358'
+      - name: Set pinned Android NDK
+        run: echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        id: native
+        with:
+          path: app/libs/libbox.aar
+          key: ${{ runner.os }}-${{ runner.arch }}-libbox-go1.26.11-ndk28.2.13676358-${{ hashFiles('scripts/build-libbox.sh') }}
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: nbox-preview-debug-keystore-v1
+      - name: Build unmodified official libbox
+        if: steps.native.outputs.cache-hit != 'true'
+        run: bash scripts/build-libbox.sh
+      - name: Prepare and test official core and bundled rules
+        run: |
+          core=$(bash scripts/prepare-cli.sh "$RUNNER_TEMP")
+          bash scripts/prepare-rules.sh "$core"
+          python3 tests/local-core-smoke.py "$core"
+          echo "NBOX_TEST_CORE=$core" >> "$GITHUB_ENV"
+      - name: Build and verify optimized preview APKs
+        env:
+          PREVIEW_TAG: ${{ github.ref_name }}
+        run: |
+          version=${PREVIEW_TAG#v}
+          mkdir -p preview-artifacts
+          ./gradlew :app:testPreviewUnitTest :app:assemblePreview -PnboxCompressApk=true
+          bash scripts/verify-apk.sh app/build/outputs/apk/preview/app-preview.apk all preview "$version"
+          cp app/build/outputs/apk/preview/app-preview.apk "preview-artifacts/Nbox-$version-universal.apk"
+          ./gradlew :app:assemblePreview -PnboxCompressApk=true -PnboxAbi=arm64-v8a
+          bash scripts/verify-apk.sh app/build/outputs/apk/preview/app-preview.apk arm64-v8a preview "$version"
+          cp app/build/outputs/apk/preview/app-preview.apk "preview-artifacts/Nbox-$version-arm64-v8a.apk"
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile, ZIP_DEFLATED
+          for apk in Path('preview-artifacts').glob('*.apk'):
+              limit = 36 if 'arm64-v8a' in apk.name else 133
+              assert apk.stat().st_size < limit * 1024**2, f'Unexpected APK growth: {apk.name}'
+              with ZipFile(apk) as z:
+                  assert all(e.compress_type == ZIP_DEFLATED for e in z.infolist()
+                             if e.filename.endswith(('.so', '.dex'))), apk.name
+              print(f'{apk.name}: {apk.stat().st_size / 1024**2:.2f} MiB')
+          PY
+      - name: Package corresponding source and checksums
+        env:
+          PREVIEW_TAG: ${{ github.ref_name }}
+        run: |
+          prefix="Nbox-${PREVIEW_TAG#v}"
+          source_dir="$RUNNER_TEMP/bundle/$prefix"
+          mkdir -p "$source_dir/upstream-source"
+          git archive HEAD | tar -xf - -C "$source_dir"
+          git rev-parse HEAD > "$source_dir/SOURCE-COMMIT"
+          upstream="$RUNNER_TEMP/sing-box-source"
+          git init -q "$upstream"
+          git -C "$upstream" fetch -q --depth=1 https://github.com/SagerNet/sing-box.git refs/tags/v1.14.7
+          test "$(git -C "$upstream" rev-parse 'FETCH_HEAD^{commit}')" = 36c518d82febfc36a2ce65ab5557ab14948e9afa
+          git -C "$upstream" archive --format=tar.gz --prefix=sing-box-1.14.7/ FETCH_HEAD > "$source_dir/upstream-source/sing-box-v1.14.7.tar.gz"
+          while read -r checksum filename; do
+            "$NBOX_TEST_CORE" rule-set decompile "app/src/main/assets/rulesets/$filename" -o "$source_dir/upstream-source/${filename%.srs}.json"
+          done < scripts/rules.sha256
+          tar -czf "preview-artifacts/$prefix-corresponding-source.tar.gz" -C "$RUNNER_TEMP/bundle" "$prefix"
+          (cd preview-artifacts && sha256sum *.apk *.tar.gz > SHA256SUMS && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: preview-validation
+          path: |
+            app/build/test-results/
+            app/build/outputs/mapping/preview/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nbox-preview-artifacts
+          path: preview-artifacts/
+          if-no-files-found: error
+      - name: Publish empty GitHub pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PREVIEW_TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$PREVIEW_TAG" preview-artifacts/* --verify-tag --draft --prerelease --latest=false --title "$PREVIEW_TAG" --notes ''
+          gh release edit "$PREVIEW_TAG" --draft=false --prerelease --latest=false --notes ''
+          gh release view "$PREVIEW_TAG" --json isDraft,isPrerelease,body,assets | jq -e '(.isDraft | not) and .isPrerelease and (.body == "") and (.assets | length == 4)'
