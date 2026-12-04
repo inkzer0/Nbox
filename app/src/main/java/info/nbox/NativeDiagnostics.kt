@@ -188,9 +188,9 @@ internal suspend fun callDiagnostics(context: android.content.Context, state: Ru
         check(online && method == "diagnostic-stun")
     }
     val spec = if (online) readRunSpec(context) else null
-    val liveGroup = nativeGroup?.takeIf { it.useSelector }?.let { selectorTag(it) }.orEmpty()
+    val liveGroup = spec?.group.orEmpty()
     val live = online && spec?.profile.orEmpty() == profile?.id.orEmpty() &&
-        (method == "diagnostic-stun" || (url.isEmpty() && nativeGroup != null && nativeGroup.chainLanding.isEmpty() && liveGroup.isNotEmpty() && liveGroup == spec?.group &&
+        (method == "diagnostic-stun" || (url.isEmpty() && nativeGroup != null && nativeGroup.chainLanding.isEmpty() && liveGroup.isNotEmpty() &&
             (tags.size == 1 || tags.size == nativeGroup.tags().size) &&
             spec?.config?.let { json ->
                 val arr = JSONObject(json).optJSONArray("outbounds") ?: return@let false

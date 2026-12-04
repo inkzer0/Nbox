@@ -12,6 +12,7 @@ import android.graphics.drawable.Icon
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings as AndroidSettings
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import kotlinx.coroutines.CoroutineScope
@@ -30,9 +31,23 @@ internal fun startSavedConnection(context: Context, vpnOnly: Boolean = false): B
     return true
 }
 
+internal fun isSystemAlwaysOnVpnOnOlderAndroid(context: Context): Boolean =
+    Build.VERSION.SDK_INT <= Build.VERSION_CODES.R && runCatching {
+        AndroidSettings.Secure.getString(context.contentResolver, "always_on_vpn_app") == context.packageName
+    }.getOrDefault(false)
+
 class BootConnectionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+        // Android 10 and 11 bootstrap always-on with a temporary background exemption.
+        // If it expires during startup, use the boot broadcast's foreground service exemption.
+        if (isSystemAlwaysOnVpnOnOlderAndroid(context)) {
+            runCatching {
+                context.startForegroundService(Intent(context, TunnelService::class.java)
+                    .setAction(TunnelService.ACTION_RESUME_ALWAYS_ON))
+            }
+            return
+        }
         val result = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {

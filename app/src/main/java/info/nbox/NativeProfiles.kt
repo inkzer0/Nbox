@@ -233,9 +233,15 @@ private fun nativeTags(bundle: JSONObject): List<String> {
     return usable
 }
 
+internal data class ProfileConfig(val json: String, val selector: String = "")
+
+internal inline fun configForProfile(profile: NativeProfile, tag: String, availableProfiles: List<NativeProfile> = emptyList(), generated: () -> String): String =
+    buildProfileConfig(profile, tag, availableProfiles, generated = generated).json
+
 /** Extends only app-generated configuration. Full native configurations are never altered. */
-internal inline fun configForProfile(profile: NativeProfile, tag: String, availableProfiles: List<NativeProfile> = emptyList(), generated: () -> String): String {
-    if (profile.full) return profile.document
+internal inline fun buildProfileConfig(profile: NativeProfile, tag: String, availableProfiles: List<NativeProfile>,
+    session: String = "", generated: () -> String): ProfileConfig {
+    if (profile.full) return ProfileConfig(profile.document)
     val cfg = JSONObject(generated())
     val bundle = runtimeNodes(profile, availableProfiles)
     val outbounds = bundle.optJSONArray("outbounds") ?: JSONArray()
@@ -249,7 +255,7 @@ internal inline fun configForProfile(profile: NativeProfile, tag: String, availa
     outbounds.put(JSONObject().put("type", "direct").put("tag", reserved))
     cfg.put("outbounds", outbounds)
     if (endpoints.length() > 0) cfg.put("endpoints", endpoints)
-    val group = selectorTag(profile, tags)
+    val group = selectorTag(profile, tags, session)
     if (profile.useSelector) outbounds.put(JSONObject().put("type", "selector").put("tag", group)
         .put("outbounds", JSONArray(profile.tags())).put("default", active)
         .put("interrupt_exist_connections", false))
@@ -264,7 +270,7 @@ internal inline fun configForProfile(profile: NativeProfile, tag: String, availa
     applyRemoteDnsDetour(cfg, reserved)
     // Outbound server names still use route.default_domain_resolver = direct-dns;
     // remote DNS follows the selected outbound without bootstrap recursion.
-    return cfg.toString()
+    return ProfileConfig(cfg.toString(), group.takeIf { profile.useSelector }.orEmpty())
 }
 
 
@@ -283,8 +289,10 @@ internal fun runtimeNodes(profile: NativeProfile, profiles: List<NativeProfile>)
     return JSONObject().put("outbounds", outbounds).apply { if (endpoints.length() > 0) put("endpoints", endpoints) }
 }
 
-internal fun selectorTag(profile: NativeProfile, available: List<String> = profile.allNativeTags()): String =
-    generateSequence("nbox-selector-${profile.id}") { "${it}_" }.first { it !in available }
+internal fun selectorTag(profile: NativeProfile, available: List<String> = profile.allNativeTags(), session: String = ""): String {
+    val prefix = "nbox-selector-${profile.id}"
+    return generateSequence(if (session.isEmpty()) prefix else "$prefix-$session") { "${it}_" }.first { it !in available }
+}
 
 
 private fun NativeProfile.allNativeTags(): List<String> {

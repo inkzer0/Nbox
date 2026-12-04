@@ -20,4 +20,5 @@
     <string name="show_server_addresses">在列表裡顯示伺服器地址</string>
     <string name="show_server_addresses_help">在分組卡片顯示所選節點的地址。</string>
     <string name="applies_on_connect">下次連線後生效。</string>
+    <string name="next_connection_node">下次連線將使用 %1$s</string>
 </resources>

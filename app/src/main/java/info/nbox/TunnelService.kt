@@ -29,7 +29,7 @@ import java.util.concurrent.Executors
 internal data class RunningState(
     val phase: String = "stopped", val started: Long = 0, val traffic: Boolean = false,
     val up: Long = 0, val down: Long = 0, val upTotal: Long = 0, val downTotal: Long = 0,
-    val mode: String = "", val error: String = "", val interfaceName: String = ""
+    val mode: String = "", val error: String = "", val interfaceName: String = "", val nodeLabel: String = ""
 )
 
 internal fun callNboxProvider(context: Context, method: String, arg: String? = null, extras: Bundle? = null,
@@ -65,12 +65,15 @@ private object TunnelState {
     @Synchronized fun updateTunName(name: String) {
         if (value.phase == "running" && value.mode == "vpn") value = value.copy(interfaceName = name)
     }
+    @Synchronized fun updateNode(session: () -> Boolean, node: String) {
+        if (session() && value.phase == "running") value = value.copy(nodeLabel = node)
+    }
     @Synchronized fun set(state: RunningState) { value = state }
     fun bundle() = Bundle().apply {
         val s = value
         putString("phase", s.phase); putLong("started", s.started); putBoolean("traffic", s.traffic)
         putLong("up", s.up); putLong("down", s.down); putLong("upTotal", s.upTotal); putLong("downTotal", s.downTotal)
-        putString("mode", s.mode); putString("error", s.error); putString("interfaceName", s.interfaceName)
+        putString("mode", s.mode); putString("error", s.error); putString("interfaceName", s.interfaceName); putString("nodeLabel", s.nodeLabel)
     }
 }
 
@@ -136,6 +139,8 @@ class TunnelService : VpnService() {
     private var tun: ParcelFileDescriptor? = null
     private val telemetry by lazy { TunnelState.traffic(this) }
     private var notifiedAt = 0L
+    private var idleReceiverRegistered = false
+    private var restartAlwaysOn = false
     @Volatile private var foregroundProfile = ""
     @Volatile private var foregroundDirect = true
     @Volatile private var generation = 0L
@@ -151,22 +156,30 @@ class TunnelService : VpnService() {
         }
     }
 
-    override fun onCreate() {
-        super.onCreate()
+    private fun registerIdleReceiver() {
+        if (idleReceiverRegistered) return
         val filter = IntentFilter(android.os.PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(idleReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         else registerReceiver(idleReceiver, filter)
+        idleReceiverRegistered = true
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val systemStart = intent?.action == SERVICE_INTERFACE || (intent == null && isAlwaysOn)
-        val action = if (systemStart) ACTION_RESUME_SAVED else intent?.action
+        val incoming = intent?.action
+        val verifyAlwaysOn = incoming == ACTION_RESUME_ALWAYS_ON || intent == null
+        val systemStart = incoming == SERVICE_INTERFACE || verifyAlwaysOn
+        val action = if (systemStart) ACTION_RESUME_SAVED else incoming
         when (action) {
             ACTION_STOP -> requestStop()
             ACTION_START, ACTION_RESUME_SAVED -> {
-                if (TunnelState.value.phase !in setOf("stopped", "error")) return START_NOT_STICKY
+                val state = TunnelState.value
+                if (state.phase != "stopped" && state.phase != "error") {
+                    if (systemStart && state.mode == "vpn" && !stopping) restartAlwaysOn = true
+                    return if (restartAlwaysOn) START_STICKY else START_NOT_STICKY
+                }
                 val mode = if (!systemStart && intent?.getStringExtra("mode") == "proxy") "proxy" else "vpn"
                 stopping = false
+                restartAlwaysOn = systemStart
                 tunName = ""
                 tunStartError = null
                 val session = ++generation
@@ -183,19 +196,31 @@ class TunnelService : VpnService() {
                     return START_NOT_STICKY
                 }
                 val useSaved = action == ACTION_RESUME_SAVED
-                worker.execute { startCore(session, mode, useSaved, vpnOnly = systemStart || mode == "vpn") }
+                mainExecutor.execute { if (generation == session) runCatching { registerIdleReceiver() } }
+                worker.execute { startCore(session, mode, useSaved, requireAlwaysOn = verifyAlwaysOn) }
+                return if (restartAlwaysOn) START_STICKY else START_NOT_STICKY
             }
             else -> if (TunnelState.value.phase == "stopped") stopSelf(startId)
         }
         return START_NOT_STICKY
     }
 
-    private fun startCore(session: Long, requestedMode: String, useSaved: Boolean, vpnOnly: Boolean) {
+    private fun startCore(session: Long, requestedMode: String, useSaved: Boolean, requireAlwaysOn: Boolean) {
         try {
+            if (requireAlwaysOn) {
+                // On older Android versions isAlwaysOn() also requires an established tunnel.
+                val configured = if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.R) {
+                    isSystemAlwaysOnVpnOnOlderAndroid(this)
+                } else isAlwaysOn
+                if (!configured) {
+                    mainExecutor.execute { if (generation == session) requestStop() }
+                    return
+                }
+            }
             val base = File(filesDir, "nbox-core").apply { check(isDirectory || mkdirs()) }
             val cache = File(cacheDir, "nbox-core").apply { check(isDirectory || mkdirs()) }
             val spec = if (useSaved) kotlinx.coroutines.runBlocking {
-                freshRuntimeSpec(this@TunnelService, requireNotNull(savedSuccessfulConfig(this@TunnelService, vpnOnly)))
+                freshRuntimeSpec(this@TunnelService, requireNotNull(savedSuccessfulConfig(this@TunnelService, requestedMode == "vpn")))
             } else {
                 check(!restorePending(this))
                 readRunSpec(this)
@@ -241,8 +266,9 @@ class TunnelService : VpnService() {
                                 val choices = group.getJSONArray("outbounds")
                                 if ((0 until choices.length()).none { choices.getString(it) == node }) return@submit false
                                 Libbox.newStandaloneCommandClient().selectOutbound(spec.group, node)
+                                TunnelState.updateNode({ generation == session }, node)
                                 group.put("default", node)
-                                val latest = actual.copy(config = cfg.toString())
+                                val latest = actual.copy(config = cfg.toString(), nodeLabel = node)
                                 runCatching { writeRunSpec(this, latest); storeSuccessfulConfig(this, latest, requestedMode) }
                                 true
                             }.get(12, java.util.concurrent.TimeUnit.SECONDS)
@@ -266,7 +292,7 @@ class TunnelService : VpnService() {
             if (requestedMode == "vpn") TunnelState.protectDiagnostic = { fd ->
                 generation == session && TunnelState.value.phase == "running" && protect(fd)
             }
-            if (!publishRunning(session, requestedMode)) return
+            if (!publishRunning(session, requestedMode, spec.nodeLabel)) return
             runCatching { storeSuccessfulConfig(this, spec, requestedMode) }
             runCatching { getSystemService(NotificationManager::class.java).notify(1, notification(term(R.string.nx_1f0eb99b7ed0))) }
             requestTileUpdate()
@@ -293,10 +319,10 @@ class TunnelService : VpnService() {
     }
 
     @Synchronized
-    private fun publishRunning(session: Long, requestedMode: String): Boolean {
+    private fun publishRunning(session: Long, requestedMode: String, nodeLabel: String): Boolean {
         if (generation != session) return false
         TunnelState.set(RunningState(phase = "running", started = SystemClock.elapsedRealtime(),
-            mode = requestedMode, interfaceName = tunName))
+            mode = requestedMode, interfaceName = tunName, nodeLabel = nodeLabel))
         return true
     }
 
@@ -304,6 +330,7 @@ class TunnelService : VpnService() {
     private fun requestStop() {
         if (stopping) return
         stopping = true
+        restartAlwaysOn = false
         TunnelState.protectDiagnostic = null
         TunnelState.select = null
         TunnelState.closeConnections = null
@@ -335,7 +362,7 @@ class TunnelService : VpnService() {
 
     @Synchronized
     override fun onDestroy() {
-        runCatching { unregisterReceiver(idleReceiver) }
+        if (idleReceiverRegistered) runCatching { unregisterReceiver(idleReceiver) }
         stopping = true
         TunnelState.protectDiagnostic = null
         TunnelState.select = null
@@ -487,6 +514,7 @@ class TunnelService : VpnService() {
         const val ACTION_START = "info.nbox.START"
         const val ACTION_STOP = "info.nbox.STOP"
         const val ACTION_RESUME_SAVED = "info.nbox.RESUME"
+        const val ACTION_RESUME_ALWAYS_ON = "info.nbox.RESUME_ALWAYS_ON"
         internal fun selectNode(context: Context, profile: String, tag: String): Boolean {
             return callNboxProvider(context, "select-node", extras =
                 Bundle().apply { putString("profile", profile); putString("outbound", tag) })?.getBoolean("selected") == true
@@ -496,7 +524,7 @@ class TunnelService : VpnService() {
                 ?: return RunningState()
             return RunningState(b.getString("phase", "stopped"), b.getLong("started"), b.getBoolean("traffic"),
                 b.getLong("up"), b.getLong("down"), b.getLong("upTotal"), b.getLong("downTotal"),
-                b.getString("mode", ""), b.getString("error", ""), b.getString("interfaceName", ""))
+                b.getString("mode", ""), b.getString("error", ""), b.getString("interfaceName", ""), b.getString("nodeLabel", ""))
         }
     }
 }

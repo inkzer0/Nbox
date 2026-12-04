@@ -63,4 +63,24 @@ class NativeProfilesTest {
             assertEquals(output, 0, child.waitFor())
         } finally { dir.deleteRecursively() }
     }
+
+    @Test fun runtimeSelectorsUseNewTagsAndKeepTheConfiguredNodeAsDefault() {
+        val profile = parseNativeProfile("""[
+            {"type":"socks","tag":"first","server":"127.0.0.1","server_port":1080},
+            {"type":"socks","tag":"second","server":"127.0.0.1","server_port":1081}
+        ]""")
+        fun config(tag: String, session: String) = buildProfileConfig(profile, tag, listOf(profile), session) {
+            generateBuiltInConfig(Settings()) { error("unused") }
+        }
+        val first = config("first", "session-a")
+        val next = config("second", "session-b")
+        val current = JSONObject(next.json)
+        val outbounds = current.getJSONArray("outbounds")
+        val selector = (0 until outbounds.length()).map(outbounds::getJSONObject).single { it.getString("type") == "selector" }
+        assertNotEquals(first.selector, next.selector)
+        assertEquals(next.selector, selector.getString("tag"))
+        assertEquals("second", selector.getString("default"))
+        assertEquals(next.selector, current.getJSONObject("route").getString("final"))
+        assertEquals(next.selector, current.getJSONObject("dns").getJSONArray("servers").getJSONObject(1).getString("detour"))
+    }
 }

@@ -367,7 +367,13 @@ class MainActivity : ComponentActivity() {
                             ElevatedCard(Modifier.fillMaxWidth()) {
                                 Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Text(primary, style = MaterialTheme.typography.headlineSmall)
-                                    Text(selectedTitle ?: term(R.string.nx_3806f58b8fd0))
+                                    val directTitle = term(R.string.nx_3806f58b8fd0)
+                                    val configuredTitle = selectedTitle ?: directTitle
+                                    val runningTitle = current.nodeLabel.ifEmpty { directTitle }
+                                    Text(if (connected) runningTitle else configuredTitle)
+                                    if (connected && configuredTitle != runningTitle) {
+                                        Text(term(R.string.next_connection_node, configuredTitle))
+                                    }
                                     if (connected) Text(term(R.string.nx_d995b8a3946b, (SystemClock.elapsedRealtime() - current.started) / 1000))
                                     if (current.error.isNotEmpty()) Text(current.error, color = MaterialTheme.colorScheme.error)
                                     Button(
@@ -400,7 +406,8 @@ class MainActivity : ComponentActivity() {
                                             }
                                         }) { Text(if (active) term(R.string.nx_f33ac04eece6) else if (selected == null) term(R.string.nx_535ef4525280) else term(R.string.nx_a5574109f020)) }
                                     OutlinedButton(enabled = !active && !completeConfig, onClick = { chooseMode = true }) {
-                                        Text(if (prefs.mode == "vpn") term(R.string.nx_0f0e2295ab54) else term(R.string.local_proxy_with_port, prefs.vpnOptions.localPort))
+                                        val mode = current.mode.ifEmpty { prefs.mode }
+                                        Text(if (mode == "vpn") term(R.string.nx_0f0e2295ab54) else term(R.string.local_proxy_with_port, prefs.vpnOptions.localPort))
                                     }
                                 }
                             }

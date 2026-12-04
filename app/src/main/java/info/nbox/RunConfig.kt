@@ -108,26 +108,31 @@ internal val Context.settingsFlow get() = settings.data.map { p ->
 private fun file(context: Context, name: String) = AtomicFile(File(context.filesDir, "nbox-$name.json"))
 internal data class RuntimeSpec(
     val config: String, val metered: Boolean = false, val profile: String = "", val group: String = "", val profileLabel: String = "",
-    val notifyGroup: Boolean = true, val notifyDirect: Boolean = true, val recordNode: Boolean = true,
+    val notifyGroup: Boolean = true, val notifyDirect: Boolean = true, val recordNode: Boolean = true, val nodeLabel: String = "",
 ) {
     fun json() = JSONObject().put("config", config).put("metered", metered).put("profile", profile).put("group", group).put("profileLabel", profileLabel).put("notifyGroup", notifyGroup).put("notifyDirect", notifyDirect)
-        .put("recordNode", recordNode).toString()
+        .put("recordNode", recordNode).put("nodeLabel", nodeLabel).toString()
 }
-/** Build both manual and automatic starts from current persistent settings and profiles, never from a stale runtime file. */
+/** Rebuild from current settings and profiles, keeping the last successful mode on automatic resume. */
 internal suspend fun freshRuntimeSpec(context: Context, last: RuntimeSpec? = null): RuntimeSpec {
     check(!restorePending(context)) { "A configuration restore is incomplete" }
-    val prefs = context.settingsFlow.first()
+    val settings = context.settingsFlow.first()
+    val prefs = if (last == null) settings else settings.copy(mode = configMode(last.config))
     check(last == null || last.profile.isEmpty() || prefs.profile.isNotEmpty()) { "The last proxy profile is no longer selected" }
     val profiles = ProfilesDatabase.get(context).profiles().allProfiles()
     val selected = prefs.profile.takeIf(String::isNotEmpty)?.let { id ->
         requireNotNull(profiles.firstOrNull { it.id == id }) { "Selected profile not available" }
     }
-    val config = if (selected == null) builtInConfig(context, prefs)
-        else configForProfile(selected, prefs.node, profiles) { builtInConfig(context, prefs, deferRouting = true) }
+    // sing-box restores a cached selector choice before reading the configured default.
+    // Give each generated connection its own selector so the settings chosen now take effect.
+    val config = if (selected == null) ProfileConfig(builtInConfig(context, prefs))
+        else buildProfileConfig(selected, prefs.node, profiles, session = java.util.UUID.randomUUID().toString()) {
+            builtInConfig(context, prefs, deferRouting = true)
+        }
     check(!restorePending(context)) { "A configuration restore is incomplete" }
-    return RuntimeSpec(config, selected?.full != true && prefs.vpnOptions.metered, selected?.id.orEmpty(),
-        selected?.takeUnless { it.full || !it.useSelector }?.let { selectorTag(it) }.orEmpty(),
-        selected?.name.orEmpty(), prefs.notifyGroup, prefs.notifyDirect, prefs.recordNode)
+    return RuntimeSpec(config.json, selected?.full != true && prefs.vpnOptions.metered, selected?.id.orEmpty(), config.selector,
+        selected?.name.orEmpty(), prefs.notifyGroup, prefs.notifyDirect, prefs.recordNode,
+        selected?.let { if (it.full) it.name else prefs.node }.orEmpty())
 }
 
 internal fun writeRunSpec(context: Context, spec: RuntimeSpec) =
@@ -144,7 +149,7 @@ internal fun savedSuccessfulConfig(context: Context, vpnOnly: Boolean): RuntimeS
 private fun readSpec(context: Context, name: String): RuntimeSpec {
     val raw = file(context, name).openRead().bufferedReader().use { JSONObject(it.readText()) }
     return RuntimeSpec(raw.getString("config"), raw.optBoolean("metered"), raw.optString("profile"), raw.optString("group"), raw.optString("profileLabel"), raw.optBoolean("notifyGroup", true),
-        raw.optBoolean("notifyDirect", true), raw.optBoolean("recordNode", true))
+        raw.optBoolean("notifyDirect", true), raw.optBoolean("recordNode", true), raw.optString("nodeLabel"))
 }
 
 internal fun clearSavedConnections(context: Context) {
