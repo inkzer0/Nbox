@@ -64,12 +64,15 @@ jobs:
           cd release-assets
           endpoint="repos/$GH_REPO/releases/$RELEASE_ID"
           release=$(gh api "$endpoint")
-          jq -e --arg tag "$PREVIEW_TAG" --arg commit "$BUILD_COMMIT" '.tag_name == $tag and .draft and .prerelease and ((.body // "") == "") and (.target_commitish == "047aad526c2462edb0b1eccae4546739451ee7f0" or .target_commitish == $commit)' <<< "$release" >/dev/null
-          gh api --method PATCH "$endpoint" -f target_commitish="$BUILD_COMMIT" >/dev/null
+          jq -e --arg tag "$PREVIEW_TAG" --arg commit "$BUILD_COMMIT" '(.tag_name == $tag or .tag_name == "untagged-4485d71baf3dfc004641") and .draft and .prerelease and ((.body // "") == "") and (.target_commitish == "047aad526c2462edb0b1eccae4546739451ee7f0" or .target_commitish == $commit)' <<< "$release" >/dev/null
+          upload_url="https://uploads.github.com/$endpoint/assets"
           assets=("$ASSET_PREFIX-universal-debug.apk" "$ASSET_PREFIX-corresponding-source.tar.gz" SHA256SUMS)
           for asset in "${assets[@]}"; do
             if ! jq -e --arg name "$asset" 'any(.assets[]; .name == $name)' <<< "$release" >/dev/null; then
-              gh release upload "$PREVIEW_TAG" "$asset"
+              curl --fail-with-body --silent --show-error \
+                --header "Authorization: Bearer $GH_TOKEN" \
+                --header 'Content-Type: application/octet-stream' \
+                --data-binary "@$asset" "$upload_url?name=$asset" | jq -e '.name'
             fi
           done
           release=$(gh api "$endpoint")
@@ -78,6 +81,6 @@ jobs:
             digest=$(sha256sum "$asset")
             jq -e --arg name "$asset" --arg digest "sha256:${digest%% *}" 'any(.assets[]; .name == $name and .digest == $digest and .state == "uploaded")' <<< "$release" >/dev/null
           done
-          gh api --method PATCH "$endpoint" -F draft=false -F prerelease=true -f make_latest=false -f body='' --jq '.html_url'
+          gh api --method PATCH "$endpoint" -f tag_name="$PREVIEW_TAG" -f target_commitish="$BUILD_COMMIT" -F draft=false -F prerelease=true -f make_latest=false -f body='' --jq '.html_url'
           test "$(gh api "repos/$GH_REPO/git/ref/tags/$PREVIEW_TAG" --jq .object.sha)" = "$BUILD_COMMIT"
           gh api "$endpoint" | jq -e '(.draft | not) and .prerelease and ((.body // "") == "")' >/dev/null
